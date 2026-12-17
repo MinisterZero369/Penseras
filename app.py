@@ -36,7 +36,7 @@ def headers(r):
 @app.get('/api/config')
 def config(): return jsonify(web=WEB,url=URL if WEB else '',key=KEY if WEB else '')
 @app.get('/api/health')
-def health(): return jsonify(ok=True,version='0.5.1')
+def health(): return jsonify(ok=True,version='0.5.2')
 @app.get('/')
 def home(): return app.send_static_file('index.html')
 @app.get('/assets/<path:name>')

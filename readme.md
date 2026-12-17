@@ -1,4 +1,4 @@
-# Penseras v0.5.1 — private web deployment preview
+# Penseras v0.5.2 — private web deployment preview
 Preserves the v0.5.0 interface and forensic modules. Not approved for public uploads.
 
 1. Create a Supabase project. Run schema.sql once in SQL Editor. Disable public signups and create two confirmed test users in Authentication > Users. Use the project URL and anon/publishable key, never the service-role key.
