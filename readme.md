@@ -1,4 +1,4 @@
-# Penseras v0.5.3 — private web deployment preview
+# Penseras v0.5.4 — private web deployment preview
 Preserves the v0.5.0 interface and forensic modules. Not approved for public uploads.
 
 1. Create a Supabase project. Run schema.sql once in SQL Editor. Disable public signups and create two confirmed test users in Authentication > Users. Use the project URL and anon/publishable key, never the service-role key.
@@ -11,3 +11,6 @@ Source uploads use temporary files removed after normal processing; recovered te
 
 ## v0.5.3 cloud diagnostics
 Keep existing Supabase schema and credentials. Set PUBLIC_ORIGIN=https://penseras.com and optionally PUBLIC_ORIGINS=https://penseras.com,https://penseras.netlify.app (default additional allowlist). Deploy both services from the same commit. Scan failures now include a reference; search Render logs for scan_ref. Storage failure preserves current evidence but does not create a history entry. No raw document content or credentials are logged. Worker thread limits are explicitly propagated. Linux case-sensitive report asset and test fixture names corrected. Live cloud authentication and storage still require verification. Use synthetic files only until isolation is validated.
+
+## v0.5.4 recovery
+Worker results now use a dedicated UTF-8 JSON file in the per-request temporary directory; console output is discarded. Missing, oversized or malformed results are rejected. Deploy both services from the same commit; existing environment and SQL unchanged. Run python -m unittest discover -s tests and node tests/startup.cjs. Live cloud testing remains required.

@@ -38,7 +38,7 @@ def headers(r):
 @app.get('/api/config')
 def config(): return jsonify(web=WEB,url=URL if WEB else '',key=KEY if WEB else '')
 @app.get('/api/health')
-def health(): return jsonify(ok=True,version='0.5.3')
+def health(): return jsonify(ok=True,version='0.5.4')
 @app.get('/')
 def home(): return app.send_static_file('index.html')
 @app.get('/assets/<path:name>')
@@ -66,14 +66,23 @@ def work(mode):
             worker=Path(__file__).resolve().parent/'worker.py'
             env={k:v for k,v in os.environ.items() if k in ('PATH','LANG','LC_ALL','SYSTEMROOT','TESSDATA_PREFIX','OPENBLAS_NUM_THREADS','OMP_THREAD_LIMIT')}
             env.update(PYTHONIOENCODING='utf-8',OPENBLAS_NUM_THREADS='1',OMP_THREAD_LIMIT='1')
-            result=subprocess.run([sys.executable,str(worker),mode,str(p),Path(f.filename).name[:250]],capture_output=True,timeout=90,env=env)
+            output=Path(tmp)/"result.json"
+            result=subprocess.run([sys.executable,str(worker),mode,str(p),Path(f.filename).name[:250],str(output)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=90,env=env)
             if result.returncode:
                 diagnostic(ref,'worker_exit',returncode=result.returncode)
                 return jsonify(error='File processing failed. Reference: '+ref),422
-            if len(result.stdout)>12_000_000: return jsonify(error='Evidence exceeds result limit'),422
+            stage='worker_result'
+            if not output.is_file():
+                diagnostic(ref,stage,missing_result=True)
+                return jsonify(error='Worker produced no result. Reference: '+ref),500
+            with output.open('rb') as handle:
+                payload=handle.read(12_000_001)
+            if len(payload)>12_000_000: return jsonify(error='Evidence exceeds result limit'),422
             stage='worker_decode'
-            r=json.loads(result.stdout)
+            r=json.loads(payload.decode('utf-8'))
             json.dumps(r,allow_nan=False)
+            if not isinstance(r,dict) or not ({'findings','score','hidden','warnings'} if mode=='scan' else {'views','stats'}).issubset(r):
+                raise ValueError('Invalid worker result structure')
         if mode=='scan':
             stage='storage'
             try:
