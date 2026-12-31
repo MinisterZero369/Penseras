@@ -1,4 +1,4 @@
-# Penseras v0.5.2 — private web deployment preview
+# Penseras v0.5.3 — private web deployment preview
 Preserves the v0.5.0 interface and forensic modules. Not approved for public uploads.
 
 1. Create a Supabase project. Run schema.sql once in SQL Editor. Disable public signups and create two confirmed test users in Authentication > Users. Use the project URL and anon/publishable key, never the service-role key.
@@ -8,3 +8,6 @@ Preserves the v0.5.0 interface and forensic modules. Not approved for public upl
 5. Local fallback: python -m venv .venv; source .venv/bin/activate; pip install -r requirements.txt; python app.py. Open http://127.0.0.1:8765. Local history is separate from cloud history.
 
 Source uploads use temporary files removed after normal processing; recovered text and evidence are stored in Supabase until deleted. Provider backups may retain deleted records. The cloud history view is limited to 100 oldest records. Worker subprocess timeout and single concurrent scan per process are basic controls, not a security sandbox. No distributed per-user rate limiting, malware sandbox, asynchronous job queue, or retention scheduler yet. Before public launch, implement these, enforce container resource/network isolation, validate parser limits and RLS, add account lifecycle and privacy controls, and perform security testing. Do not upload sensitive real-world files in this preview. No cloud resources are provisioned by this package.
+
+## v0.5.3 cloud diagnostics
+Keep existing Supabase schema and credentials. Set PUBLIC_ORIGIN=https://penseras.com and optionally PUBLIC_ORIGINS=https://penseras.com,https://penseras.netlify.app (default additional allowlist). Deploy both services from the same commit. Scan failures now include a reference; search Render logs for scan_ref. Storage failure preserves current evidence but does not create a history entry. No raw document content or credentials are logged. Worker thread limits are explicitly propagated. Linux case-sensitive report asset and test fixture names corrected. Live cloud authentication and storage still require verification. Use synthetic files only until isolation is validated.

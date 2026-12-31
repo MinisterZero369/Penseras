@@ -8,7 +8,7 @@ import fitz
 T=Path(__file__).parent
 class Tests(unittest.TestCase):
  def test_word(self):
-  p=T/'AI_Shield_Bob_Test.docx'; r=scan(p.read_bytes(),p.name)
+  p=T/'ai_shield_bob_test.docx'; r=scan(p.read_bytes(),p.name)
   self.assertIn('hello bob, i am hidden in your document',r['hidden']); self.assertEqual(r['score'],35)
   self.assertIn('Word paragraph',r['findings'][0]['location'])
   with fitz.open(stream=pdf_report(dict(r,name=p.name)),filetype='pdf') as d: self.assertIn('Location:', ''.join(p.get_text() for p in d))

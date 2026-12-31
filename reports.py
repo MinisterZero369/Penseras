@@ -14,9 +14,9 @@ def pdf_report(r):
         t=''.join(c if c.isprintable() or c=='\n' else ' ' for c in str(t))
         for line in t.splitlines() or ['']:
             story.append(Paragraph(escape(line),styles[style]))
-    logo=Image(str(Path(__file__).resolve().parent/'assets'/'Primary_Light.png')); logo.drawHeight=45; logo.drawWidth=45*logo.imageWidth/logo.imageHeight; story.append(logo)
+    logo=Image(str(Path(__file__).resolve().parent/'assets'/'primary_light.png')); logo.drawHeight=45; logo.drawWidth=45*logo.imageWidth/logo.imageHeight; story.append(logo)
     styles['Heading2'].textColor=colors.HexColor('#795CFF')
-    add('PENSERAS','Title'); add('Local security assessment | v0.5.0')
+    add('PENSERAS','Title'); add('Security assessment | v0.5.3')
     add('Source: '+r['name']); add('Heuristic risk: '+str(r['score'])+'/100')
     add('SHA-256: '+r.get('sha256','Not recorded'))
     add('Concealed text is not proof of malicious intent. A low score does not establish safety.')

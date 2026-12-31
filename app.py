@@ -1,4 +1,4 @@
-import os, json, io, base64, subprocess, sys, tempfile, threading
+import os, json, io, base64, subprocess, sys, tempfile, threading, uuid, logging
 from pathlib import Path
 from flask import Flask, request, jsonify, send_from_directory, Response, g
 from urllib.request import Request, urlopen
@@ -11,6 +11,8 @@ WEB=os.getenv('PENSERAS_MODE')=='web'
 URL=os.getenv('SUPABASE_URL','').rstrip('/')
 KEY=os.getenv('SUPABASE_ANON_KEY','')
 ORIGIN=os.getenv('PUBLIC_ORIGIN','').rstrip('/')
+ORIGINS={x.strip().rstrip('/') for x in (ORIGIN+','+os.getenv('PUBLIC_ORIGINS','https://penseras.com,https://penseras.netlify.app')).split(',') if x.strip()}
+app.logger.setLevel(logging.INFO)
 if WEB and not (URL.startswith('https://') and KEY and ORIGIN.startswith('https://')): raise RuntimeError('Web configuration missing')
 slots=threading.BoundedSemaphore(1)
 def remote(path,method='GET',body=None,token=None):
@@ -20,7 +22,7 @@ def remote(path,method='GET',body=None,token=None):
 @app.before_request
 def guard():
     if not WEB and request.host.split(':')[0] not in ('127.0.0.1','localhost'): return 'Local only',403
-    if request.method=='POST' and request.headers.get('Origin') not in (None,ORIGIN if WEB else 'http://127.0.0.1:8765', 'http://localhost:8765' if not WEB else ORIGIN): return jsonify(error='Forbidden origin'),403
+    if request.method=='POST' and request.headers.get('Origin') not in ({None}|ORIGINS if WEB else {None,'http://127.0.0.1:8765','http://localhost:8765'}): return jsonify(error='Forbidden origin'),403
     if WEB and request.path.startswith('/api/') and request.path not in ('/api/config','/api/health'):
         token=request.headers.get('Authorization','')
         if not token.startswith('Bearer '): return jsonify(error='Sign in required'),401
@@ -36,7 +38,7 @@ def headers(r):
 @app.get('/api/config')
 def config(): return jsonify(web=WEB,url=URL if WEB else '',key=KEY if WEB else '')
 @app.get('/api/health')
-def health(): return jsonify(ok=True,version='0.5.2')
+def health(): return jsonify(ok=True,version='0.5.3')
 @app.get('/')
 def home(): return app.send_static_file('index.html')
 @app.get('/assets/<path:name>')
@@ -44,23 +46,48 @@ def assets(name): return send_from_directory(Path(__file__).parent/'assets',name
 def records():
     if not WEB: return load()
     return [dict(x['result'],record_id=x['id']) for x in remote('/rest/v1/penseras_scans?select=id,result&order=created_at.asc,id.asc&limit=100')]
+def diagnostic(ref,stage,exc=None,**fields):
+    # Never log uploaded content, credentials, filenames or upstream response bodies.
+    app.logger.warning('scan_ref=%s stage=%s exception=%s fields=%s',ref,stage,type(exc).__name__ if exc else '-',fields)
+
 def work(mode):
+    ref=uuid.uuid4().hex[:12]
     if not slots.acquire(False): return jsonify(error='Scanner busy; retry shortly'),429
+    stage='upload'
     try:
-        f=request.files['file']; data=f.read(10_000_001)
+        f=request.files.get('file')
+        if not f: return jsonify(error='Select a file first'),400
+        data=f.read(10_000_001)
         if len(data)>10_000_000: return jsonify(error='File exceeds 10 MB'),413
+        stage='worker_launch'
         with tempfile.TemporaryDirectory() as tmp:
             p=Path(tmp)/'input'; p.write_bytes(data)
-            result=subprocess.run([sys.executable,str(Path(__file__).parent/'worker.py'),mode,str(p),Path(f.filename).name[:250]],capture_output=True,timeout=90,env={k:v for k,v in os.environ.items() if k in ('PATH','LANG','LC_ALL','SYSTEMROOT','TESSDATA_PREFIX')})
-            if result.returncode: return jsonify(error='File could not be processed within scanner limits'),422
+            # Resolve worker relative to this module, not the process working directory.
+            worker=Path(__file__).resolve().parent/'worker.py'
+            env={k:v for k,v in os.environ.items() if k in ('PATH','LANG','LC_ALL','SYSTEMROOT','TESSDATA_PREFIX','OPENBLAS_NUM_THREADS','OMP_THREAD_LIMIT')}
+            env.update(PYTHONIOENCODING='utf-8',OPENBLAS_NUM_THREADS='1',OMP_THREAD_LIMIT='1')
+            result=subprocess.run([sys.executable,str(worker),mode,str(p),Path(f.filename).name[:250]],capture_output=True,timeout=90,env=env)
+            if result.returncode:
+                diagnostic(ref,'worker_exit',returncode=result.returncode)
+                return jsonify(error='File processing failed. Reference: '+ref),422
             if len(result.stdout)>12_000_000: return jsonify(error='Evidence exceeds result limit'),422
+            stage='worker_decode'
             r=json.loads(result.stdout)
+            json.dumps(r,allow_nan=False)
         if mode=='scan':
-            if WEB: remote('/rest/v1/penseras_scans','POST',{'user_id':g.uid,'result':r})
-            else: save(r)
+            stage='storage'
+            try:
+                if WEB: remote('/rest/v1/penseras_scans','POST',{'user_id':g.uid,'result':r})
+                else: save(r)
+            except Exception as e:
+                diagnostic(ref,stage,e,http_status=getattr(e,'code',None))
+                r['storage_warning']='Scan completed but history could not be saved. Reference: '+ref
+        app.logger.info('scan_ref=%s mode=%s completed',ref,mode)
         return jsonify(r)
-    except subprocess.TimeoutExpired: return jsonify(error='Scan exceeded time limit'),422
-    except Exception: return jsonify(error='Scan or storage failed'),400
+    except subprocess.TimeoutExpired as e:
+        diagnostic(ref,stage,e); return jsonify(error='Scan exceeded time limit. Reference: '+ref),422
+    except Exception as e:
+        diagnostic(ref,stage,e); return jsonify(error='Scan failed at '+stage+'. Reference: '+ref),500
     finally: slots.release()
 @app.post('/api/scan')
 def run(): return work('scan')
